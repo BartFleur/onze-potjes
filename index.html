@@ -168,6 +168,21 @@ function overheidIn(n){ // geld van de overheid dat in maand 0..n op de spaarrek
   }, 0);
 }
 function extraIn(n){ return overheidIn(n) - kostenIn(n); }
+// alleen het overheidsgeld voor Samen (eenmalig of per maand) in maand 1..n
+function overheidSamenIn(n){
+  return data.overheid.reduce(function(t, o){
+    var n0 = rauw(o.maand); if (n0 == null || o.wie !== 'samen') return t;
+    if (o.soort === 'eenmalig') return (n0 >= 1 && n0 <= n) ? t + o.bedrag : t;
+    var start = Math.max(n0, 1); return n >= start ? t + (n - start + 1) * o.bedrag : t;
+  }, 0);
+}
+// gezamenlijke spaardoelen die nog moeten komen (deze maand t/m maand n)
+function doelenSamenIn(n){ return som(data.doelen.filter(function(d){ var n0 = rauw(d.maand); return n0 != null && n0 >= 0 && n0 <= n; })); }
+// welk deel van gezamenlijke potjes/kosten komt van wie: zelfde verhouding als de vaste lasten
+function aandeel(k){
+  if (data.modus === 'bedrag') { var t = data.bijdrage.a + data.bijdrage.b; if (t > 0) return data.bijdrage[k] / t; return 0.5; }
+  return (k === 'a' ? data.verdeling : 100 - data.verdeling) / 100;
+}
 function maandNaam(n){ var mi = (NM + n) % 12, yi = NJ + Math.floor((NM + n) / 12); return MND[mi] + ' ' + yi; }
 function opDatum(a){ return a.slice().sort(function(x, y){ return (x.maand || '9999') < (y.maand || '9999') ? -1 : 1; }); }
 function getPad(pad){ return pad.split('.').reduce(function(o, k){ return o == null ? o : o[k]; }, data); }
@@ -207,13 +222,16 @@ function reken(){
       cum += d.bedrag;
       return { d:d, pm:pm, haal: d.bedrag <= 0 || (n > 0 && voor * n >= cum) };
     });
-    r.p[k] = { inkomen:inkomen, overheidNu:overheidNu, straks:straks, eenmaligMij:eenmaligMij, pers:pers, voor:voor, doelPM:perMaandTot, vrij: voor - perMaandTot, doelen:doelen, pct: k === 'a' ? data.verdeling : 100 - data.verdeling };
+    var f = aandeel(k);
+    var proj = { gespaard: p.spaar * 12, doelen: -doelenSamenIn(12) * f, kosten: -kostenIn(12) * f, overheid: overheidSamenIn(12) * f + eenmaligMij, pct: Math.round(f * 100) };
+    proj.eind = p.saldo + proj.gespaard + proj.doelen + proj.kosten + proj.overheid;
+    r.p[k] = { proj:proj, inkomen:inkomen, overheidNu:overheidNu, straks:straks, eenmaligMij:eenmaligMij, pers:pers, voor:voor, doelPM:perMaandTot, vrij: voor - perMaandTot, doelen:doelen, pct: k === 'a' ? data.verdeling : 100 - data.verdeling };
   });
   // jaaroverzicht gezamenlijk spaarsaldo, komende 12 maanden
   r.jaar = [];
   for (var j = 1; j <= 12; j++) {
     var mi = (NM + j) % 12, yi = NJ + Math.floor((NM + j) / 12);
-    var uit = data.doelen.filter(function(d){ var n = maandenTot(d.maand); return d.maand && n <= j; });
+    var uit = data.doelen.filter(function(d){ var n0 = rauw(d.maand); return n0 != null && n0 >= 0 && n0 <= j; });
     var ev = [];
     data.doelen.forEach(function(d){ if (d.maand && maandenTot(d.maand) === j) ev.push({ t: d.naam || 'spaardoel', b: -d.bedrag }); });
     data.kosten.forEach(function(k){ var v = volgende(k); if (v == null) return; var hit = k.herhaal === 'jaarlijks' ? (j >= v && (j - v) % 12 === 0) : v === j; if (hit) ev.push({ t: k.naam || 'kosten', b: -k.bedrag }); });
@@ -364,7 +382,11 @@ function viewPersoon(k, r){
       '<div style="display:flex;justify-content:space-between;font-size:14px;margin-top:4px"><label for="sp">Spaart per maand</label><strong id="spTekst">' + eur(p.spaar) + '</strong></div>' +
       '<input id="sp" type="range" min="0" max="2500" step="25" data-pad="' + pad + '.spaar" value="' + p.spaar + '">' +
       '<div class="row" style="padding-bottom:0"><label for="spN" class="muted">Of typ een bedrag</label>' + numIn(pad + '.spaar', 'Spaarbedrag per maand').replace('<input', '<input id="spN"') + '</div>' +
-      '<div class="muted" style="margin-top:6px">Over 12 maanden op de rekening: <strong style="color:var(--ink)">' + eur(p.saldo + p.spaar * 12 + c.eenmaligMij) + '</strong>' + (c.eenmaligMij ? ' (incl. ' + eur(c.eenmaligMij) + ' eenmalig van de overheid)' : '') + '</div></div>' +
+      '<div style="margin-top:10px;border-top:1px solid var(--line2);padding-top:8px"><div style="font-weight:700;font-size:14px">De komende 12 maanden</div>' +
+      [['Nu op de rekening', p.saldo], ['Gespaard (12 × ' + eur(p.spaar) + ')', c.proj.gespaard], ['Jouw deel spaardoelen samen (' + c.proj.pct + '%)', c.proj.doelen], ['Jouw deel eenmalige/jaarlijkse kosten', c.proj.kosten], ['Geld van de overheid', c.proj.overheid]]
+        .filter(function(x, i){ return i < 2 || x[1]; })
+        .map(function(x){ return '<div class="row" style="font-size:14px"><span>' + x[0] + '</span><b style="color:' + (x[1] < 0 ? 'var(--nok)' : 'inherit') + '">' + (x[1] > 0 && x[0] !== 'Nu op de rekening' ? '+ ' : '') + eur(x[1]) + '</b></div>'; }).join('') +
+      '<div class="vrij ' + (c.proj.eind < 0 ? 'nok' : 'ok') + '" style="font-size:15px"><span>Over 12 maanden</span><span style="font-size:18px">' + eur(c.proj.eind) + '</span></div></div></div>' +
     '<h2>Eigen spaardoelen</h2><p class="muted" style="margin:-8px 0 0">Gaan af van je vrije geld, niet van het sparen.</p>' +
     '<div class="potjes">' + doelen + '<button type="button" class="newpot" data-act="addDoel" data-pad="' + pad + '.doelen">+ Eigen spaardoel</button></div>' +
   '</div></div>';

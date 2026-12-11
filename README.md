@@ -13,5 +13,5 @@ Huishoudapp voor Bart en Fleur. Alle gegevens blijven op het eigen apparaat (loc
 
 ## Nieuwe versie uploaden
 - Vervang de bestanden in dezelfde repository (zelfde adres = gegevens blijven bewaard).
-- Verhoog in `sw.js` het nummer in `CACHE` (nu `onze-potjes-v3`, de volgende keer `v4`).
+- Verhoog in `sw.js` het nummer in `CACHE` (nu `onze-potjes-v4`, de volgende keer `v5`).
 - Maak voor de zekerheid eerst een export in de app (Instellingen → Exporteren).
